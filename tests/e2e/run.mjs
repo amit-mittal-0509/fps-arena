@@ -3,10 +3,10 @@ import { mkdirSync } from 'node:fs';
 import { cpus } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { dist, launch, open, serve } from './browser.mjs';
+import { dist, launch, open, serve, servePages } from './browser.mjs';
 
 const shots = join(import.meta.dirname, 'output'); mkdirSync(shots, { recursive: true });
-const site = await serve(), browser = await launch(), url = `${site.url}?debug`;
+const site = await serve(), pages = await servePages(), browser = await launch(), url = `${site.url}?debug`;
 /** Runs in the page; `g` is the debug hook, `w` the live match. */
 const js = (page, fn, arg) => page.evaluate(`(${fn})(window.afterhours, window.afterhours.world, ${JSON.stringify(arg)})`);
 /** Polls through the debugger: the page's security policy rightly blocks in-page string evaluation. */
@@ -92,6 +92,8 @@ const scenarios = {
   async 'keyboard-only play'(page) {
     assert.equal(await page.evaluate(() => document.activeElement.id), 'start'); await page.keyboard.press('Enter'); await until(page, g => g.screen === 'playing'); await calm(page);
     const y = await js(page, (g, w) => { w.player.x = 9; w.player.z = 5; return w.player.yaw; }); await page.keyboard.down('ArrowRight'); await page.waitForTimeout(250); await page.keyboard.up('ArrowRight'); assert(await js(page, (g, w) => w.player.yaw) > y + 0.2);
+    // The pistol fires once per press, however long a busy machine keeps the key down.
+    await page.keyboard.press('1'); await until(page, (g, w) => w.player.weapon === 'pistol' && w.player.equipT === 0);
     await page.keyboard.press('f'); await until(page, (g, w) => w.stats.shots === 1); await page.keyboard.down('v'); await until(page, (g, w) => w.player.ads === 1); await page.keyboard.up('v');
   },
   async 'every map renders'(page) {
@@ -111,6 +113,11 @@ const scenarios = {
 };
 const fromDisk = { async 'opened from disk, explains that sign-in needs the server'(page) { assert.match(await page.textContent('#account-note'), /npm run dev/); assert(await page.isHidden('#start') && await page.isHidden('#sign-in')); assert(await page.evaluate(() => document.fonts.check('800 20px "Barlow Condensed"')), 'fonts are bundled'); } };
 
+const onPages = { async 'GitHub Pages build plays without sign-in'(page) {
+  assert(await page.isHidden('#sign-in') && await page.isHidden('#profile') && await page.isHidden('#account-note')); await begin(page); await until(page, (g, w) => w.time > 0.5);
+  await page.keyboard.press('p'); await page.click('#restart'); await until(page, g => g.screen === 'playing');
+} };
+
 let failed = 0; const only = process.argv[2];
 async function run(name, body, address, quality = 'low', ready = name.startsWith('Google') ? '#sign-in' : address.startsWith('file:') ? '#account-note' : '#start') {
   const t = Date.now(); let page, problems = [], context;
@@ -119,7 +126,7 @@ async function run(name, body, address, quality = 'low', ready = name.startsWith
   catch (e) { failed++; console.log(`FAIL  ${name}\n      ${String(e.message).split('\n').slice(0, 6).join('\n      ')}${problems.length ? `\n      ${problems.slice(0, 3).join('\n      ')}` : ''}`); await page?.screenshot({ path: join(shots, 'failure.png') }).catch(() => {}); }
   finally { await context?.close(); }
 }
-const jobs = [...Object.entries(scenarios).map(([n, f]) => [n, f, url]), ...Object.entries(fromDisk).map(([n, f]) => [n, f, `${pathToFileURL(join(dist, 'index.html'))}?debug`])].filter(j => !only || j[0].includes(only));
+const jobs = [...Object.entries(scenarios).map(([n, f]) => [n, f, url]), ...Object.entries(fromDisk).map(([n, f]) => [n, f, `${pathToFileURL(join(dist, 'index.html'))}?debug`]), ...Object.entries(onPages).map(([n, f]) => [n, f, `${pages.url}?debug`])].filter(j => !only || j[0].includes(only));
 // Scenarios are independent. A few at once keeps the GPU responsive enough for timing-based input.
 await Promise.all(Array.from({ length: Math.min(3, Math.max(1, cpus().length >> 1)) }, async () => { for (let j; (j = jobs.shift());) await run(...j); }));
 
@@ -129,4 +136,4 @@ if (!only || 'performance'.includes(only)) await run('performance at default qua
   const r = await js(page, (g, w) => { w.player.x = 33; w.player.z = 23; g.renderer.resolution = 1; for (let i = 0; i < 10; i++) w.spawn(['rook', 'jackal', 'kestrel', 'bastion'][i % 4]); const k = setInterval(() => { w.player.hp = 100; }, 16); return new Promise(done => { const d = [], sim = []; let last = performance.now(); const step = w.step.bind(w); w.step = (i, dt) => { const a = performance.now(); step(i, dt); sim.push(performance.now() - a); }; const f = n => { d.push(n - last); last = n; if (d.length < 600) requestAnimationFrame(f); else { clearInterval(k); const q = (l, p) => +[...l].sort((a, b) => a - b)[Math.floor(l.length * p)].toFixed(2); const t = d.slice(240); done({ medianFrameMs: q(t, 0.5), p95FrameMs: q(t, 0.95), simMedianMs: q(sim, 0.5), simP99Ms: q(sim, 0.99), resolution: +g.renderer.resolution.toFixed(1) }); } }; requestAnimationFrame(f); }); });
   console.log(`      ${JSON.stringify(r)}`); assert(r.simP99Ms < 6, 'simulation fits in a frame'); assert(r.medianFrameMs < 21, 'settles near 60 fps');
 }, url, 'medium');
-await browser.close(); site.close(); console.log(failed ? `${failed} failed` : 'all browser checks passed'); process.exit(failed ? 1 : 0);
+await browser.close(); site.close(); pages.close(); console.log(failed ? `${failed} failed` : 'all browser checks passed'); process.exit(failed ? 1 : 0);

@@ -9,6 +9,7 @@ server code and the only runtime network use.
 |---|---|
 | `npm install` | Install dependencies (Node 22.18+) |
 | `npm run dev` | Development server with live reload and sign-in, at http://localhost:5173 |
+| `npm run build:pages` | Public build without sign-in, to `dist-pages/`. `.github/workflows/pages.yml` deploys it from `main` |
 | `npm run preview` | Serves the built `dist/` with sign-in, on the same address |
 | `npm run build` | Build to `dist/`. Play it with `npm run preview`; opened from disk it only explains that sign-in needs the server |
 | `npm test` | Unit and soak tests (about 10 s) |
@@ -41,7 +42,7 @@ server code and the only runtime network use.
 - `/api/auth/google` -> Google -> `/api/auth/google/callback` checks state, PKCE, nonce and the ID token, then sets a signed,
   HttpOnly cookie for 7 days. `/api/auth/session` returns the user; `POST /api/auth/logout` signs out
 - Only `GOOGLE_ALLOWED_EMAILS` can sign in, checked on every request. The port is fixed because Google needs an exact address
-- `start()` in `main.ts` refuses to run until `signedIn()`. This is a front-end gate: the game code itself is still
+- `start()` in `main.ts` refuses to run until `canPlay()`, which is always true in the GitHub Pages build (`--mode pages`: no server there, open to all). This is a front-end gate: the game code itself is still
   downloadable, so anything that must be truly private has to be checked on the server. Scores stay in the browser and are not tied to the account
 - A public deployment needs a host that runs `createAuth`
 

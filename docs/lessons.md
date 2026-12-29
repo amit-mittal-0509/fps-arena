@@ -39,6 +39,7 @@
 - **A client secret needs a server.** The game had none, so the auth endpoints run inside Vite's dev and preview servers.
 - **Ignore `.env` before `git init`,** not after. It was missing from `.gitignore`.
 - **Put a required step where the eye already goes.** The sign-in button floated in the header; it now replaces the start button.
+- **GitHub Pages cannot run server code,** so it cannot hold a client secret. The Pages build is a separate mode without sign-in.
 - **OAuth needs a fixed port.** Vite moves to the next free port by default, which breaks the registered redirect address.
 
 ## Still to verify by a person

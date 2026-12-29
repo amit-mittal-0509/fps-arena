@@ -4,12 +4,15 @@ interface User { name: string; email: string; picture: string | null }
 const MESSAGES: Record<string, string> = {
   denied: 'That Google account is not on the allowed list. Try another one.', cancelled: 'Sign-in cancelled. Sign in to play.', failed: 'Sign-in did not work. Please try again.',
 };
+/** The GitHub Pages build (`npm run build:pages`) is open to everyone, because Pages has no server to sign in with. */
+const OPEN = import.meta.env.MODE === 'pages';
 let user: User | null = null;
 /** Matches cannot start until this is true. */
-export const signedIn = () => user !== null;
+export const canPlay = () => OPEN || user !== null;
 
 /** Works out who is playing, then offers either the start button or the sign-in button. */
 export async function initAccount(): Promise<void> {
+  if (OPEN) { $('start').hidden = false; $('start').focus({ preventScroll: true }); return; }
   if (!location.protocol.startsWith('http')) { note('Sign-in is required and needs the game server. Run "npm run dev" and open the address it prints.'); return; }
   const url = new URL(location.href), result = url.searchParams.get('auth');
   if (result !== null) { url.searchParams.delete('auth'); history.replaceState(null, '', url); }

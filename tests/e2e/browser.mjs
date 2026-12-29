@@ -31,6 +31,16 @@ export function serve() {
     auth = createAuth({ clientId: 'test-client', clientSecret: 'test-secret', allowedEmails: ['player@example.com'], baseUrl: url }, fakeGoogle); ok({ url, close: () => server.close() });
   }));
 }
+/** Serves the no-sign-in build the way GitHub Pages does: plain files under the repository's path. */
+export function servePages() {
+  const root = resolve(import.meta.dirname, '../../dist-pages'), prefix = '/fps-arena/';
+  const server = createServer((req, res) => {
+    const { pathname } = new URL(req.url, 'http://x'), file = join(root, pathname.slice(prefix.length) || 'index.html');
+    if (!pathname.startsWith(prefix) || !file.startsWith(root) || !existsSync(file)) { res.writeHead(404).end(); return; }
+    res.writeHead(200, { 'content-type': types[extname(file)] ?? 'application/octet-stream' }); createReadStream(file).pipe(res);
+  });
+  return new Promise(ok => server.listen(0, '127.0.0.1', () => ok({ url: `http://127.0.0.1:${server.address().port}${prefix}`, close: () => server.close() })));
+}
 /** Uses an installed browser: CHROME_PATH if set, otherwise Chrome, then Edge. */
 export async function launch() {
   const args = ['--enable-gpu', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'], tries = process.env.CHROME_PATH ? [{ executablePath: process.env.CHROME_PATH }] : [{ channel: 'chrome' }, { channel: 'msedge' }];
@@ -44,7 +54,7 @@ export async function open(browser, url, quality = 'medium', ready = '#start', v
   page.on('request', r => { const u = r.url(); if (!u.startsWith(url.split('?')[0].replace(/index\.html$/, '')) && !/^(data|blob):/.test(u)) problems.push(`outside request: ${u}`); });
   // Seed the quality only when nothing is saved, so scenarios can still test saving.
   await page.addInitScript(q => { try { localStorage.getItem('afterhours.profile.v1') ?? localStorage.setItem('afterhours.profile.v1', JSON.stringify({ settings: { quality: q } })); } catch { /* storage blocked */ } }, quality);
-  if (ready === '#start') await context.addCookies([await signIn(new URL('/', url).href)]);
+  if (ready === '#start' && !url.includes('/fps-arena/')) await context.addCookies([await signIn(new URL('/', url).href)]);
   await page.goto(url); await page.waitForSelector(ready, { state: 'visible' });
   return { page, context, problems };
 }

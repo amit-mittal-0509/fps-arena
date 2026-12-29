@@ -3,7 +3,7 @@ import '@fontsource/barlow-condensed/latin-800.css';
 import '@fontsource/dm-mono/latin-400.css';
 import '@fontsource/dm-mono/latin-500.css';
 import './style.css';
-import { initAccount, signedIn } from './account.ts';
+import { canPlay, initAccount } from './account.ts';
 import { GameAudio } from './audio/audio.ts';
 import { Controls } from './input.ts';
 import { GameRenderer } from './render/renderer.ts';
@@ -35,7 +35,7 @@ function boot(): void {
     ({ menu: $('start'), paused: $('resume'), ended: $('again'), playing: canvas })[next].focus({ preventScroll: true });
   }
   function start(): void {
-    if (!signedIn()) return;
+    if (!canPlay()) return;
     audio.unlock(); audio.suspend(false); audio.ui();
     world = newWorld(crypto.getRandomValues(new Uint32Array(1))[0] as number);
     renderer.load(world); hud.start(world); controls.clear(); acc = 0; endT = 0; wasLocked = false; last = performance.now();
