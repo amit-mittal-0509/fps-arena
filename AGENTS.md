@@ -23,6 +23,7 @@ server code and the only runtime network use.
   - `bot.ts` senses, states, movement, firing; `world.ts` player, weapons, waves, scoring, events
 - `src/render/` - `renderer.ts` scene, camera and quality; `models.ts` bots and guns; `effects.ts` pooled effects; `textures.ts` painted textures
 - `src/audio/audio.ts` synthesised sound; `src/ui/hud.ts` HUD and minimap; `src/input.ts` keyboard and mouse
+- `src/touch.ts` on-screen stick and buttons, which press the matching keys in `Controls`; `src/aim.ts` touch aim assist
 - `server/auth.ts` Google sign-in endpoints, mounted by `vite.config.ts`; `src/account.ts` sign-in button and avatar
 - `src/settings.ts` saved profile, validated on load; `src/main.ts` screens, menus and frame loop
 - `tests/unit/`, `tests/e2e/`; `legacy/` is the original game, kept for reference and not built
@@ -34,6 +35,7 @@ server code and the only runtime network use.
 - Yaw 0 faces +x and increases turning right. One map character is 2 m
 - Bots: `patrol -> investigate -> engage`, with `flank`, `cover` and `evade`. A bot needs an attack token to fire;
   the difficulty sets how many tokens exist. Searching bots get rough position hints so waves cannot stall
+- `body[data-input]` is `touch` or `mouse`, following whichever was used last; it switches the layout. Phones default to Low quality
 - Quality: Low has no shadows or post-processing; Medium uses FXAA and half-size bloom; High uses 4x MSAA.
   Resolution drops automatically, to 60% at most, when frames are slow
 
@@ -53,6 +55,6 @@ server code and the only runtime network use.
 - **Debugging:** open with `?debug` to get `window.afterhours` (`world`, `screen`, `renderer`, `controls`)
 
 ## Known limits
-- Desktop only: no touch or gamepad controls. Bots stay on the ground and do not throw frags
+- No gamepad controls. iPhones do not let a page go full screen or lock rotation, so both orientations must stay playable. Bots stay on the ground and do not throw frags
 - Art and audio are procedural placeholders in style. No multiplayer
 - CI runs typecheck, unit tests and build; browser tests run locally because they need a GPU

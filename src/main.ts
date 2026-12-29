@@ -5,12 +5,14 @@ import '@fontsource/dm-mono/latin-500.css';
 import './style.css';
 import { canPlay, initAccount } from './account.ts';
 import { GameAudio } from './audio/audio.ts';
+import { assistLook } from './aim.ts';
 import { Controls } from './input.ts';
 import { GameRenderer } from './render/renderer.ts';
 import { bestKey, browserStore, loadProfile, saveProfile, type Settings } from './settings.ts';
 import { DIFFICULTIES, MODES, type Difficulty, type Mode } from './sim/config.ts';
 import { MAPS } from './sim/maps.ts';
 import { World, type GameEvent } from './sim/world.ts';
+import { goFullscreen, TouchControls } from './touch.ts';
 import { $, clock, Hud } from './ui/hud.ts';
 
 type Screen = 'menu' | 'playing' | 'paused' | 'ended';
@@ -18,11 +20,13 @@ const STEP = 1 / 60, MAX_STEPS = 6;
 
 function boot(): void {
   $('boot').remove();
-  const store = browserStore(), profile = loadProfile(store, window.matchMedia('(prefers-reduced-motion: reduce)').matches), canvas = $<HTMLCanvasElement>('game');
+  const phone = window.matchMedia('(hover: none) and (pointer: coarse)').matches;
+  const store = browserStore(), profile = loadProfile(store, window.matchMedia('(prefers-reduced-motion: reduce)').matches, phone), canvas = $<HTMLCanvasElement>('game');
   let renderer: GameRenderer;
   try { renderer = new GameRenderer(canvas, profile.settings); }
   catch (err) { console.error(err); fail('This game needs WebGL 2. Turn on hardware acceleration in your browser settings, then reload.'); return; }
-  const audio = new GameAudio(), controls = new Controls(canvas, profile.settings), hud = new Hud();
+  const audio = new GameAudio(), controls = new Controls(canvas, profile.settings), hud = new Hud(), touchControls = new TouchControls(controls, () => pause());
+  let touch = phone;
   let screen: Screen = 'menu', world = newWorld(1), acc = 0, last = performance.now(), endT = 0, wasLocked = false, settingsFrom: HTMLElement | null = null;
   audio.setVolume(profile.settings.volume); hud.setReduceMotion(profile.settings.reduceMotion);
 
@@ -31,18 +35,21 @@ function boot(): void {
     screen = next; document.body.dataset.screen = next; controls.enabled = next === 'playing';
     for (const [id, on] of [['menu', next === 'menu'], ['pause', next === 'paused'], ['results', next === 'ended']] as const) $(id).hidden = !on;
     $('hud').hidden = next === 'menu' || next === 'ended';
-    if (next !== 'playing') { controls.clear(); controls.unlock(); }
+    if (next !== 'playing') { touchControls.clear(); controls.clear(); controls.unlock(); }
     ({ menu: $('start'), paused: $('resume'), ended: $('again'), playing: canvas })[next].focus({ preventScroll: true });
   }
+  /** Follows whatever was used last, so a laptop with a touch screen works both ways. */
+  function setTouch(on: boolean): void { touch = on; document.body.dataset.input = on ? 'touch' : 'mouse'; if (on) { wasLocked = false; controls.unlock(); } else touchControls.clear(); }
+  function capture(): void { if (touch) void goFullscreen(); else controls.lock(); }
   function start(): void {
     if (!canPlay()) return;
     audio.unlock(); audio.suspend(false); audio.ui();
     world = newWorld(crypto.getRandomValues(new Uint32Array(1))[0] as number);
     renderer.load(world); hud.start(world); controls.clear(); acc = 0; endT = 0; wasLocked = false; last = performance.now();
-    show('playing'); controls.lock();
+    show('playing'); capture(); if (touch && innerHeight > innerWidth) hud.toast('TURN YOUR PHONE FOR A WIDER VIEW');
   }
   function pause(): void { if (screen !== 'playing' || world.status !== 'playing') return; show('paused'); audio.suspend(true); }
-  function resume(): void { if (screen !== 'paused') return; audio.suspend(false); acc = 0; last = performance.now(); wasLocked = false; show('playing'); controls.lock(); }
+  function resume(): void { if (screen !== 'paused') return; audio.suspend(false); acc = 0; last = performance.now(); wasLocked = false; show('playing'); capture(); }
   function toMenu(): void { audio.suspend(false); world = newWorld(1); renderer.load(world); show('menu'); refreshMenu(); }
   function end(): void {
     const s = world.stats, won = world.status === 'won', key = bestKey(profile.map, profile.mode, profile.difficulty), old = profile.best[key] ?? 0, record = s.score > old;
@@ -76,11 +83,11 @@ function boot(): void {
   function labels(): void { const s = profile.settings; $('sensitivity-out').textContent = s.sensitivity.toFixed(2); $('fov-out').textContent = `${s.fov}°`; $('volume-out').textContent = `${Math.round(s.volume * 100)}%`; }
   function openSettings(e: Event): void {
     const s = profile.settings; settingsFrom = e.currentTarget as HTMLElement;
-    for (const k of ['sensitivity', 'fov', 'volume', 'quality'] as const) field(k).value = String(s[k]); for (const k of ['invertY', 'reduceMotion'] as const) field(k).checked = s[k];
+    for (const k of ['sensitivity', 'fov', 'volume', 'quality'] as const) field(k).value = String(s[k]); for (const k of ['invertY', 'reduceMotion', 'aimAssist'] as const) field(k).checked = s[k];
     labels(); dialog.showModal();
   }
   form.addEventListener('input', () => {
-    const old = profile.settings, s: Settings = { sensitivity: +field('sensitivity').value, fov: +field('fov').value, volume: +field('volume').value, quality: field('quality').value as Settings['quality'], invertY: field('invertY').checked, reduceMotion: field('reduceMotion').checked };
+    const old = profile.settings, s: Settings = { sensitivity: +field('sensitivity').value, fov: +field('fov').value, volume: +field('volume').value, quality: field('quality').value as Settings['quality'], invertY: field('invertY').checked, reduceMotion: field('reduceMotion').checked, aimAssist: field('aimAssist').checked };
     profile.settings = s; saveProfile(store, profile); labels(); audio.setVolume(s.volume); controls.apply(s); hud.setReduceMotion(s.reduceMotion);
     if (s.quality !== old.quality || s.fov !== old.fov || s.reduceMotion !== old.reduceMotion) renderer.apply(s);
   });
@@ -88,6 +95,9 @@ function boot(): void {
   for (const id of ['open-settings', 'pause-settings']) $(id).addEventListener('click', openSettings);
   $('start').addEventListener('click', start); $('again').addEventListener('click', start); $('restart').addEventListener('click', start); $('resume').addEventListener('click', resume);
   for (const id of ['quit', 'to-menu']) $(id).addEventListener('click', toMenu);
+
+  setTouch(phone);
+  window.addEventListener('pointerdown', e => { const on = e.pointerType !== 'mouse'; if (on !== touch) setTouch(on); }, { capture: true });
 
   // ---- Focus and lifecycle -------------------------------------------------------------------------------------
   document.addEventListener('pointerlockchange', () => { if (controls.locked) wasLocked = true; else if (wasLocked) pause(); });
@@ -102,12 +112,12 @@ function boot(): void {
     if (screen === 'menu') { renderer.menu(world, dt); return; }
     if (screen === 'paused') { renderer.frame(world, 1, 0); return; }
     if (screen === 'playing') {
-      if (world.status === 'playing') { const [yaw, pitch] = controls.takeLook(1 + (world.def.adsFov - 1) * world.player.ads); world.look(yaw, pitch); }
+      if (world.status === 'playing') { let [yaw, pitch] = controls.takeLook(1 + (world.def.adsFov - 1) * world.player.ads); if (touch && profile.settings.aimAssist) [yaw, pitch] = assistLook(world, yaw, pitch, dt, controls.engaged); world.look(yaw, pitch); }
       acc = Math.min(acc + dt, STEP * MAX_STEPS);
       const events: GameEvent[] = [];
       while (acc >= STEP) { world.step(controls.take(), STEP); events.push(...world.drain()); acc -= STEP; }
       renderer.events(world, events); audio.events(world, events); hud.events(world, events);
-      hud.update(world, dt, canvas.clientHeight / 2 / Math.tan(renderer.verticalFov / 2), controls.locked);
+      hud.update(world, dt, canvas.clientHeight / 2 / Math.tan(renderer.verticalFov / 2), controls.locked, touch); if (touch) touchControls.sync();
       if (world.status !== 'playing') { endT += dt; if (endT > 1.8) end(); }
     }
     renderer.frame(world, screen === 'playing' ? acc / STEP : 1, dt);

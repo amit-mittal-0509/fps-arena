@@ -118,15 +118,51 @@ const onPages = { async 'GitHub Pages build plays without sign-in'(page) {
   await page.keyboard.press('p'); await page.click('#restart'); await until(page, g => g.screen === 'playing');
 } };
 
+const PHONE = { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, deviceScaleFactor: 3 };
+const onPhone = { async 'phone: move, look, shoot, swap, pause and turn the screen by touch'(page) {
+  const cdp = await page.context().newCDPSession(page), fingers = new Map();
+  const send = type => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: [...fingers].map(([id, [x, y]]) => ({ id, x, y })) });
+  const down = (id, x, y) => { fingers.set(id, [x, y]); return send('touchStart'); }, move = (id, x, y) => { fingers.set(id, [x, y]); return send('touchMove'); }, up = id => { const [x, y] = fingers.get(id); fingers.delete(id); return cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [{ id, x, y }] }); }; // Lists the finger that lifts, not the ones left.
+  const middle = async sel => { const b = await page.locator(sel).boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
+  const state = () => js(page, (g, w) => ({ x: w.player.x, yaw: w.player.yaw, sprint: w.player.sprinting, shots: w.stats.shots }));
+  const fits = async () => { const { width, height } = page.viewportSize(), boxes = []; for (const s of ['#touch-fire', '#touch-aim', '#touch-jump', '#touch-crouch', '#touch-reload', '#touch-frag', '#touch-pause', '#slot-pistol', '#slot-carbine', '#slot-shotgun', '#slot-marksman']) { const b = await page.locator(s).boundingBox(); assert(b.width >= 44 && b.height >= 44, `${s} is big enough`); assert(b.x >= 0 && b.y >= 0 && b.x + b.width <= width && b.y + b.height <= height, `${s} is on screen`); for (const [o, c] of boxes) assert(b.x >= c.x + c.width || c.x >= b.x + b.width || b.y >= c.y + c.height || c.y >= b.y + b.height || Math.hypot(b.x + b.width / 2 - c.x - c.width / 2, b.y + b.height / 2 - c.y - c.height / 2) >= (b.width + c.width) / 2, `${s} is clear of ${o}`); boxes.push([s, b]); } };
+
+  const button = await page.locator('#start').boundingBox(); assert(button.y + button.height <= 390, 'start is visible without scrolling');
+  await page.tap('#start'); await until(page, g => g.screen === 'playing'); await calm(page); await page.waitForSelector('#touch-fire', { state: 'visible' }); await fits();
+  assert(!await page.evaluate(() => document.getElementById('prompt').classList.contains('on')), 'no mouse prompt'); assert.equal(await page.evaluate(() => document.pointerLockElement), null);
+  await js(page, (g, w) => { w.player.x = 5; w.player.z = 5; w.player.yaw = 0; });
+  // Three fingers at once: run with the left thumb, hold fire and look with the right one.
+  const a = await state(); await down(1, 120, 280); await move(1, 120, 240); await page.waitForTimeout(250); assert(!(await state()).sprint); await move(1, 120, 200); await until(page, (g, w) => w.player.sprinting);
+  const fire = await middle('#touch-fire'); await down(2, ...fire); await until(page, (g, w) => w.stats.shots > 2); await move(2, fire[0] - 60, fire[1]); await page.waitForTimeout(100);
+  const b = await state(); assert(b.x > a.x + 1, 'the stick moves the player'); assert(b.yaw < a.yaw - 0.1, 'dragging from fire turns the view');
+  await up(2); const fired = (await state()).shots; await page.waitForTimeout(250); assert((await state()).shots <= fired + 1, 'lifting stops the gun'); await up(1); await page.waitForTimeout(400); const c = await state(); await page.waitForTimeout(150); assert(Math.abs((await state()).x - c.x) < 0.05, 'lifting stops the player');
+  await page.tap('#touch-aim'); await until(page, (g, w) => w.player.ads === 1); assert.equal(await page.getAttribute('#touch-aim', 'aria-pressed'), 'true'); await page.tap('#touch-aim'); await until(page, (g, w) => w.player.ads === 0);
+  await page.tap('#touch-crouch'); await until(page, (g, w) => w.player.crouch === 1); await page.tap('#touch-jump'); await until(page, (g, w) => w.player.y > 0.4 && w.player.crouch < 1);
+  await page.tap('#touch-reload'); await until(page, (g, w) => w.player.ammo.carbine.mag === 30); await page.tap('#touch-frag'); await until(page, (g, w) => w.player.frags === 1); assert.equal(await page.textContent('#touch-frags'), '1');
+  for (const id of ['pistol', 'shotgun', 'marksman']) { await page.tap(`#slot-${id}`); await until(page, `(g, w) => w.player.weapon === '${id}'`); }
+  await until(page, (g, w) => w.player.equipT === 0); await page.tap('#touch-aim'); await until(page, (g, w) => w.player.ads === 1); await page.screenshot({ path: join(shots, 'phone-scope.png') }); await page.tap('#touch-aim');
+  // Pausing with fingers down must not leave anything stuck.
+  await down(1, 120, 280); await move(1, 120, 230); await page.tap('#touch-pause'); await page.waitForSelector('#pause', { state: 'visible' }); fingers.clear(); await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await page.tap('#resume'); await until(page, g => g.screen === 'playing'); await page.waitForTimeout(300); const d = await state(); await page.waitForTimeout(150); assert(Math.abs((await state()).x - d.x) < 0.05, 'no stuck movement after a pause');
+  // A fight won by thumb: look with drags, hold fire.
+  await page.tap('#slot-carbine'); await js(page, (g, w) => { w.player.x = 5; w.player.z = 5; w.player.yaw = -0.25; w.player.pitch = 0; w.spawn('rook', { x: 15, z: 5 }); setInterval(() => { w.player.hp = 100; w.player.ammo.carbine.mag = 30; }, 20); });
+  let x = 600, y = 150; await down(3, x, y); await down(2, ...fire);
+  for (let i = 0; i < 200; i++) { const s = await js(page, (g, w) => { const b = w.bots.find(b => !b.dead), p = w.player; if (!b) return null; const a = Math.atan2(b.z - p.z, b.x - p.x) - p.yaw; return { a: Math.atan2(Math.sin(a), Math.cos(a)), e: Math.atan2(1.15 - w.eye.y, Math.hypot(b.x - p.x, b.z - p.z)) - p.pitch - p.recoilP }; }); if (!s) break;
+    const k = 0.0022 * 2.4, dx = Math.max(-40, Math.min(40, s.a / k * 0.7)), dy = Math.max(-40, Math.min(40, -s.e / k * 0.7)); if (x + dx < 420 || x + dx > 680 || y + dy < 20 || y + dy > 240) { await up(3); x = 600; y = 150; await down(3, x, y); continue; } x += dx; y += dy; await move(3, x, y); await page.waitForTimeout(30); }
+  await up(3); await up(2); assert.equal(await js(page, (g, w) => w.stats.kills), 1, 'a bot is beaten by touch alone');
+  await page.setViewportSize({ width: 390, height: 844 }); await page.waitForTimeout(200); await fits(); await page.screenshot({ path: join(shots, 'phone-upright.png') }); assert(await page.evaluate(() => { const c = document.getElementById('game'); return c.height > c.width; }), 'the picture follows the screen');
+  for (const [width, height] of [[640, 360], [568, 320], [360, 640], [932, 430]]) { await page.setViewportSize({ width, height }); await page.waitForTimeout(200); await fits(); if (width === 568) await page.screenshot({ path: join(shots, 'phone-smallest.png') }); }
+} };
+
 let failed = 0; const only = process.argv[2];
-async function run(name, body, address, quality = 'low', ready = name.startsWith('Google') ? '#sign-in' : address.startsWith('file:') ? '#account-note' : '#start') {
+async function run(name, body, address, quality = 'low', ready = name.startsWith('Google') ? '#sign-in' : address.startsWith('file:') ? '#account-note' : '#start', device) {
   const t = Date.now(); let page, problems = [], context;
   try {
-    ({ page, context, problems } = await open(browser, address, quality, ready)); await body(page, problems); assert.deepEqual(problems, [], 'no console errors or outside requests'); console.log(`ok    ${name} (${((Date.now() - t) / 1000).toFixed(1)}s)`); }
+    ({ page, context, problems } = await open(browser, address, quality, ready, device)); await body(page, problems); assert.deepEqual(problems, [], 'no console errors or outside requests'); console.log(`ok    ${name} (${((Date.now() - t) / 1000).toFixed(1)}s)`); }
   catch (e) { failed++; console.log(`FAIL  ${name}\n      ${String(e.message).split('\n').slice(0, 6).join('\n      ')}${problems.length ? `\n      ${problems.slice(0, 3).join('\n      ')}` : ''}`); await page?.screenshot({ path: join(shots, 'failure.png') }).catch(() => {}); }
   finally { await context?.close(); }
 }
-const jobs = [...Object.entries(scenarios).map(([n, f]) => [n, f, url]), ...Object.entries(fromDisk).map(([n, f]) => [n, f, `${pathToFileURL(join(dist, 'index.html'))}?debug`]), ...Object.entries(onPages).map(([n, f]) => [n, f, `${pages.url}?debug`])].filter(j => !only || j[0].includes(only));
+const jobs = [...Object.entries(scenarios).map(([n, f]) => [n, f, url]), ...Object.entries(fromDisk).map(([n, f]) => [n, f, `${pathToFileURL(join(dist, 'index.html'))}?debug`]), ...Object.entries(onPages).map(([n, f]) => [n, f, `${pages.url}?debug`]), ...Object.entries(onPhone).map(([n, f]) => [n, f, `${pages.url}?debug`, 'low', '#start', PHONE])].filter(j => !only || j[0].includes(only));
 // Scenarios are independent. A few at once keeps the GPU responsive enough for timing-based input.
 await Promise.all(Array.from({ length: Math.min(3, Math.max(1, cpus().length >> 1)) }, async () => { for (let j; (j = jobs.shift());) await run(...j); }));
 

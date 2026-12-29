@@ -77,8 +77,10 @@ export class GameRenderer {
 
   resize(): void {
     const q = this.settings.quality, ratio = window.devicePixelRatio || 1;
-    this.gl.setPixelRatio((q === 'low' ? Math.min(1, ratio) * 0.85 : Math.min(ratio, q === 'high' ? 1.75 : 1.25)) * this.resolution);
     const w = Math.max(1, this.canvas.clientWidth), h = Math.max(1, this.canvas.clientHeight);
+    // Phones have few CSS pixels but dense screens, so they get up to about 900,000 real pixels before the usual caps apply.
+    const dense = Math.min(ratio, Math.sqrt(900_000 / (w * h)));
+    this.gl.setPixelRatio((q === 'low' ? Math.max(Math.min(1, ratio), dense) * 0.85 : Math.max(Math.min(ratio, q === 'high' ? 1.75 : 1.25), dense)) * this.resolution);
     this.gl.setSize(w, h, false); this.composer?.setPixelRatio(this.gl.getPixelRatio()); this.composer?.setSize(w, h);
     // Glow is blurry anyway, so half size looks the same and costs a quarter.
     if (this.bloom && q === 'medium') this.bloom.setSize(Math.ceil(w * this.gl.getPixelRatio() / 2), Math.ceil(h * this.gl.getPixelRatio() / 2));
@@ -121,7 +123,8 @@ export class GameRenderer {
   }
 
   /** Vertical field of view for a horizontal setting defined at 16:9. */
-  private fov(zoom: number): number { return 2 * Math.atan(Math.tan(this.settings.fov * Math.PI / 360) * 9 / 16 * zoom) * 180 / Math.PI; }
+  /** The setting is horizontal at 16:9. A phone held upright gets a taller view, so its width still shows enough of the arena. */
+  private fov(zoom: number): number { return 2 * Math.atan(Math.max(Math.tan(this.settings.fov * Math.PI / 360) * 9 / 16, 0.42 / this.camera.aspect) * zoom) * 180 / Math.PI; }
 
   events(world: World, list: readonly GameEvent[]): void {
     const p = world.player;

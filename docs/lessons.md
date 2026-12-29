@@ -30,6 +30,15 @@
 - **A one-off step is not a leak.** The GPU memory test failed when a bot type first came into view late. Twenty restarts showed
   one rise, then a flat line. The test now draws every bot from the first round.
 
+- **Know what a simulated finger does.** Chrome's test protocol lifts the finger named in the "end" event. The test named the
+  wrong one, and the game rightly kept firing. Logging the pointer events settled it in one run.
+
+## Phones
+- **Make touch buttons press the existing keys.** Match rules needed no changes, and every device shares one input path.
+- **The fire button must also turn the view,** or the right thumb has to choose between shooting and aiming.
+- **Fixed vertical field of view is too narrow upright.** The view now gets taller so its width stays usable.
+- **CSS pixels mislead on dense screens.** Low quality looked blurred until its limit counted real pixels.
+
 ## Browser details
 - Module scripts do not load from `file://`, so the build produces a classic script. The page still opens by double-click, but playing now needs the server for sign-in.
 - Avoid Ctrl for crouch: Ctrl+W closes the tab and a page cannot prevent it.
@@ -44,4 +53,5 @@
 
 ## Still to verify by a person
 - How the audio sounds: tests only show that it runs without errors.
+- Touch controls on real phones: tests use emulated touch in Chrome and WebKit, so comfort, heat and frame rate are unmeasured.
 - Feel and balance: difficulty was tuned against a scripted player, not people.

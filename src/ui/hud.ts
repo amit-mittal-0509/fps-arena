@@ -71,16 +71,16 @@ export class Hud {
   }
   toast(t: string): void { this.text('toast', t); const el = $('toast'); for (const x of el.getAnimations()) x.cancel(); el.animate([{ opacity: 1 }, { opacity: 1, offset: 0.7 }, { opacity: 0 }], { duration: 1500 }); }
 
-  update(w: World, dt: number, focalPx: number, locked: boolean): void {
+  update(w: World, dt: number, focalPx: number, locked: boolean, touch: boolean): void {
     const p = w.player, ammo = p.ammo[p.weapon], def = w.def, hp = Math.ceil(p.hp);
     this.text('hp', String(hp)); this.css('hp-fill', 'width', `${hp}%`); this.cls('vitals', 'low', hp <= 30);
     this.text('armour', String(Math.ceil(p.armour))); this.css('armour-fill', 'width', `${Math.ceil(p.armour)}%`); this.css('low-health', 'opacity', hp <= 30 && hp > 0 ? String(Math.round((1 - hp / 34) * 100) / 100) : '0');
-    this.text('mag', String(ammo.mag)); this.text('reserve', String(ammo.reserve)); this.cls('ammo', 'low', ammo.mag <= def.mag * 0.25); this.text('frags', String(p.frags)); this.text('weapon-name', def.name); this.text('weapon-label', def.label);
+    this.text('mag', String(ammo.mag)); this.text('reserve', String(ammo.reserve)); this.cls('ammo', 'low', ammo.mag <= def.mag * 0.25); this.text('frags', String(p.frags)); this.text('touch-frags', String(p.frags)); this.text('weapon-name', def.name); this.text('weapon-label', def.label);
     for (const id of WEAPON_ORDER) { this.cls(`slot-${id}`, 'on', id === p.weapon); this.text(`slot-ammo-${id}`, String(p.ammo[id].mag + p.ammo[id].reserve)); }
     this.text('score', String(w.stats.score).padStart(5, '0')); this.text('clock', clock(w.time)); this.text('combo', w.combo > 1 ? `STREAK ×${w.combo}` : '');
     this.text('objective', w.phase === 'intermission' ? `NEXT WAVE IN ${Math.max(0, Math.ceil(w.phaseT))}` : `WAVE ${w.wave} · ${w.remaining} HOSTILE${w.remaining === 1 ? '' : 'S'}`);
     const reloading = p.reloadT > 0; this.cls('reload', 'on', reloading); if (reloading) this.css('reload-fill', 'width', `${Math.round((1 - p.reloadT / def.reload) * 100)}%`);
-    this.cls('prompt', 'on', !reloading && ammo.mag === 0 || !locked); this.text('prompt', !locked ? 'CLICK TO AIM WITH THE MOUSE' : ammo.reserve ? 'RELOAD [R]' : 'NO AMMO · SWITCH WEAPON');
+    this.cls('prompt', 'on', !reloading && ammo.mag === 0 || !locked && !touch); this.text('prompt', !locked && !touch ? 'CLICK TO AIM WITH THE MOUSE' : ammo.reserve ? touch ? 'TAP RELOAD' : 'RELOAD [R]' : 'NO AMMO · SWITCH WEAPON');
     const scope = p.weapon === 'marksman' && p.ads > 0.8; this.cls('scope', 'on', scope); this.cls('crosshair', 'hide', scope || (p.ads > 0.7 && p.weapon !== 'shotgun') || p.sprinting);
     const gap = Math.max(3, Math.round(w.spread * focalPx)); if (this.last.get('gap') !== String(gap)) { this.last.set('gap', String(gap)); this.crosshair.style.setProperty('--gap', `${gap}px`); }
     this.mapT -= dt; if (this.mapT <= 0) { this.mapT = 1 / 20; this.drawMap(w); }

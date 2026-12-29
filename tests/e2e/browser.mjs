@@ -47,8 +47,8 @@ export async function launch() {
   let error; for (const t of tries) try { return await chromium.launch({ ...t, args }); } catch (e) { error = e; } throw error;
 }
 /** Opens a page that records every console error, page error and unexpected network request. */
-export async function open(browser, url, quality = 'medium', ready = '#start', viewport = { width: 1280, height: 720 }) {
-  const context = await browser.newContext({ viewport }), page = await context.newPage(), problems = [];
+export async function open(browser, url, quality = 'medium', ready = '#start', device = { viewport: { width: 1280, height: 720 } }) {
+  const context = await browser.newContext(device), page = await context.newPage(), problems = [];
   page.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') problems.push(`console ${m.type()}: ${m.text()}`); });
   page.on('pageerror', e => problems.push(`page error: ${e.message}`));
   page.on('request', r => { const u = r.url(); if (!u.startsWith(url.split('?')[0].replace(/index\.html$/, '')) && !/^(data|blob):/.test(u)) problems.push(`outside request: ${u}`); });
