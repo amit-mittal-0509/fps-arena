@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#090c10">
+  <meta name="description" content="Single-player first-person shooter with squads of tactical bots.">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.googleusercontent.com; font-src 'self' data:; connect-src 'self' ws:; base-uri 'none'; form-action 'none'">
+  <title>AFTERHOURS // Last One Standing</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23090c10'/%3E%3Cpath d='M16 5 27 27h-5l-6-13-6 13H5z' fill='%23dbff46'/%3E%3C/svg%3E">
+</head>
+<body data-screen="menu">
+  <canvas id="game" tabindex="-1" aria-label="First-person game view"></canvas>
+  <p id="boot">Loading. If this message stays, run <b>npm run dev</b> and open the address it prints.</p>
+
+  <div id="hud" hidden>
+    <div id="low-health"></div><div id="hurt"></div><div id="scope"><i></i></div>
+    <div id="damage-dirs"></div>
+    <div id="crosshair"><i></i><i></i><i></i><i></i><b></b></div>
+    <div id="hitmarker"><i></i><i></i><i></i><i></i></div>
+    <div id="reload"><span>RELOADING</span><div><i id="reload-fill"></i></div></div>
+    <div id="prompt"></div>
+    <div class="corner tl"><canvas id="minimap" aria-label="Minimap"></canvas><p><b id="hud-map"></b><span id="hud-mode"></span></p></div>
+    <div class="top"><strong id="objective"></strong><span id="clock">00:00</span></div>
+    <div class="corner tr"><strong id="score">00000</strong><span id="combo"></span><ul id="feed"></ul></div>
+    <div id="banner"><strong id="banner-title"></strong><span id="banner-sub"></span></div>
+    <div id="toast" role="status"></div>
+    <div class="corner bl" id="vitals">
+      <div class="meter"><span>ARMOUR</span><b id="armour">0</b><div><i id="armour-fill"></i></div></div>
+      <div class="meter hp"><span>HEALTH</span><b id="hp">100</b><div><i id="hp-fill"></i></div></div>
+    </div>
+    <div id="slots"></div>
+    <div class="corner br" id="ammo">
+      <p><b id="weapon-name"></b><span id="weapon-label"></span></p>
+      <strong><span id="mag">30</span><small id="reserve">150</small></strong><p class="frag"><kbd>G</kbd> FRAG <b id="frags">2</b></p>
+    </div>
+  </div>
+
+  <main id="menu" class="panel">
+    <header><span class="mark">A</span> AFTER<b>HOURS</b></header>
+    <div id="profile" hidden><span class="avatar"><img id="avatar" alt="" referrerpolicy="no-referrer" hidden><b id="avatar-initial" aria-hidden="true"></b></span><span id="user-name"></span><button id="sign-out" type="button">Sign out</button></div>
+    <h1>LAST <em>ONE</em> STANDING</h1>
+    <section><h2>Arena</h2><div id="pick-map" class="choices" role="group" aria-label="Arena"></div></section>
+    <section><h2>Mode</h2><div id="pick-mode" class="choices two" role="group" aria-label="Mode"></div></section>
+    <section><h2>Difficulty</h2><div id="pick-difficulty" class="choices" role="group" aria-label="Difficulty"></div></section>
+    <p id="account-note" role="status" hidden></p>
+    <div class="actions"><a id="sign-in" hidden href="/api/auth/google"><svg viewBox="0 0 48 48" width="18" height="18" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>Sign in with Google</a><button id="start" class="primary" type="button" hidden>ENTER THE ARENA</button><button id="open-settings" type="button">SETTINGS</button><span id="best"></span></div>
+    <details><summary>Controls</summary>
+      <dl class="keys">
+        <div><dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>Move</dd></div><div><dt><kbd>Mouse</kbd></dt><dd>Look · left fire · right aim</dd></div>
+        <div><dt><kbd>Shift</kbd></dt><dd>Sprint</dd></div><div><dt><kbd>Space</kbd></dt><dd>Jump, vault crates</dd></div>
+        <div><dt><kbd>C</kbd></dt><dd>Crouch on/off</dd></div><div><dt><kbd>1</kbd>–<kbd>4</kbd> <kbd>Q</kbd> <kbd>Wheel</kbd></dt><dd>Change weapon</dd></div>
+        <div><dt><kbd>R</kbd></dt><dd>Reload</dd></div><div><dt><kbd>G</kbd></dt><dd>Throw frag</dd></div>
+        <div><dt><kbd>Esc</kbd></dt><dd>Pause</dd></div><div><dt><kbd>Arrows</kbd> <kbd>F</kbd> <kbd>V</kbd></dt><dd>Keyboard move and turn, fire, aim</dd></div>
+      </dl>
+    </details>
+  </main>
+
+  <section id="pause" class="panel small" aria-label="Paused" hidden><h1>PAUSED</h1><div class="stack"><button id="resume" class="primary" type="button">RESUME</button><button id="pause-settings" type="button">SETTINGS</button><button id="restart" type="button">RESTART MATCH</button><button id="quit" type="button">QUIT TO MENU</button></div></section>
+
+  <section id="results" class="panel small" aria-label="Match results" hidden>
+    <span id="result-tag"></span><h1 id="result-title"></h1><p class="big"><strong id="result-score"></strong><span id="result-best"></span></p><dl id="result-stats"></dl>
+    <div class="stack"><button id="again" class="primary" type="button">PLAY AGAIN</button><button id="to-menu" type="button">BACK TO MENU</button></div>
+  </section>
+
+  <dialog id="settings" aria-labelledby="settings-title"><form id="settings-form" method="dialog">
+    <h2 id="settings-title">SETTINGS</h2>
+    <label><span>Mouse sensitivity <output id="sensitivity-out"></output></span><input type="range" name="sensitivity" min="0.2" max="3" step="0.05"></label>
+    <label><span>Field of view <output id="fov-out"></output></span><input type="range" name="fov" min="70" max="110" step="1"></label>
+    <label><span>Volume <output id="volume-out"></output></span><input type="range" name="volume" min="0" max="1" step="0.05"></label>
+    <label class="row"><span>Graphics quality</span><select name="quality"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
+    <label class="row"><span>Invert vertical look</span><input type="checkbox" name="invertY"></label>
+    <label class="row"><span>Reduce motion and screen shake</span><input type="checkbox" name="reduceMotion"></label>
+    <button class="primary">DONE</button>
+  </form></dialog>
+
+  <div id="fatal" role="alert" hidden><h2>GAME STOPPED</h2><p id="fatal-text"></p></div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

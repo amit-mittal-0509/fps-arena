@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#090c10" />
+  <title>AFTERHOURS // Combat Simulator</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800;900&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./style.css" />
+  <link rel="stylesheet" href="./tracker.css" />
+  <link rel="stylesheet" href="./difficulty.css" />
+  <link rel="stylesheet" href="./combat-feedback.css" />
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <a class="brand" href="#" aria-label="Afterhours home"><span class="brand-mark">A<span>•</span></span><span>AFTER<span class="brand-light">HOURS</span></span></a>
+      <div class="top-center"><span class="live-dot"></span> COMBAT SIMULATOR <i></i> SECTOR 07</div>
+      <div class="top-right"><span class="status-label">SYSTEM</span><span class="system-status">ONLINE</span><span class="avatar">P1</span></div>
+    </header>
+
+    <section class="stage">
+      <div class="arena-head"><div><span class="eyebrow">TRAINING GROUNDS <b>/</b> SINGLE PLAYER</span><h1>LAST <span>ONE</span> STANDING</h1></div><div class="round-pill"><span class="round-dot"></span> LIVE MATCH <b id="difficultyBadge">MEDIUM</b></div></div>
+      <div class="game-frame" id="gameFrame">
+        <canvas id="game" aria-label="First person arena shooter. Use arrow keys to move and space to shoot." tabindex="0"></canvas>
+        <div class="game-vignette"></div>
+        <div class="hud hud-top-left"><span class="hud-tag">LOCATION</span><strong>THE PIT <small>· 01</small></strong></div>
+        <div class="hud hud-top-right"><span class="hud-tag">OPPONENT</span><strong><span class="enemy-indicator"></span> BOT <small> // ROOK</small></strong></div>
+        <div class="tracker" aria-label="Rook direction, visibility, and distance"><span class="tracker-ring"><i id="trackerArrow"></i></span><span><small>ROOK <em id="trackerState">BLOCKED</em></small><b id="trackerDistance">-- M</b></span></div>
+        <div class="center-crosshair"><span></span><i></i><span></span><b></b></div>
+        <div class="hit-flash" id="hitFlash"></div>
+        <div class="damage-flash" id="damageFlash"></div>
+        <div class="weapon"><div class="weapon-glow"></div><div class="weapon-body"><div class="weapon-top"></div><div class="weapon-sight"></div><div class="weapon-barrel"></div><div class="weapon-grip"></div><div class="weapon-side"></div></div><div class="muzzle-flash" id="muzzleFlash"></div></div>
+        <div class="hud-bottom">
+          <div class="vitals"><div class="hud-tag">VITALS <span id="healthText">100</span></div><div class="health-track"><div class="health-fill" id="healthFill"></div></div></div>
+          <div class="match-clock"><span class="hud-tag">ELAPSED</span><strong id="clock">00:00</strong></div>
+          <div class="ammo"><span class="hud-tag">AMMO</span><strong><span id="ammoText">12</span><small> / 12</small></strong><span class="ammo-icon">▰ ▰ ▰</span></div>
+        </div>
+        <div class="overlay" id="overlay"><div class="overlay-card"><span class="eyebrow">ONE ARENA. ONE OPPONENT.</span><h2 id="overlayTitle">READY<br><span>WHEN YOU ARE.</span></h2><p id="overlayCopy">Take down Rook before it takes you down.</p><div class="difficulty-picker" role="group" aria-label="Choose difficulty"><span class="difficulty-label">SELECT DIFFICULTY</span><div class="difficulty-options"><button class="difficulty-option" data-difficulty="easy" aria-pressed="false">EASY</button><button class="difficulty-option selected" data-difficulty="medium" aria-pressed="true">MEDIUM</button><button class="difficulty-option" data-difficulty="hard" aria-pressed="false">HARD</button></div><span class="difficulty-description" id="difficultyDescription">Balanced opponent · standard damage</span></div><button id="startButton">ENTER THE ARENA <span>↗</span></button><div class="overlay-foot">ARROW KEYS TO MOVE <b>·</b> SPACE TO FIRE</div></div></div>
+        <div class="result-banner" id="resultBanner"><span id="resultText"></span></div>
+        <div class="toast" id="toast"></div>
+      </div>
+      <footer class="game-footer"><div class="controls"><span class="control"><kbd>↑</kbd><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd><span>MOVE & TURN</span></span><span class="control"><kbd class="space-key">SPACE</kbd><span>FIRE</span></span><span class="control"><kbd class="reload-key">R</kbd><span>RELOAD</span></span></div><div class="footer-note"><span class="live-dot"></span> <span id="footerStatus">ARENA STANDING BY</span><span class="footer-slash">//</span> PROTECT YOUR VITALS</div></footer>
+    </section>
+    <section class="bottom-grid"><div class="brief"><span class="eyebrow">MISSION BRIEF <b>/</b> 001</span><h3>Clear the arena.</h3><p>Rook is quick, but predictable. Keep moving, line up a clean shot, and don’t let it get too close.</p></div><div class="stat"><span class="eyebrow">YOUR SCORE</span><strong id="scoreValue">000</strong><span class="stat-note">CONFIRMED HITS</span></div><div class="stat"><span class="eyebrow">OPPONENT STATUS</span><strong class="opponent-state" id="opponentState">WAITING</strong><span class="stat-note">ROOK <span class="stat-dot"></span> UNIT 01</span></div></section>
+    <div class="page-foot"><span>© 2025 AFTERHOURS INDUSTRIES</span><span>BUILT FOR THE LAST ONE STANDING.</span><span>SIM. NO. 07<span class="accent"> — </span>V 1.0</span></div>
+  </main>
+  <script src="./game.js"></script>
+</body>
+</html>

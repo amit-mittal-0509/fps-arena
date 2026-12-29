@@ -1,0 +1,1 @@
+.tracker small em{font-style:normal;font-size:7px;letter-spacing:.08em;margin-left:4px;color:var(--accent)}.tracker small em[data-state="blocked"]{color:var(--red)}.tracker small em[data-state="turn"]{color:#ffd36b}.tracker small em[data-state="down"]{color:#a0aa9d}.tracker{min-width:106px}.tracker b{white-space:nowrap}

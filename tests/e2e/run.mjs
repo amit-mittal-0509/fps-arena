@@ -1,0 +1,132 @@
+import { strict as assert } from 'node:assert';
+import { mkdirSync } from 'node:fs';
+import { cpus } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { dist, launch, open, serve } from './browser.mjs';
+
+const shots = join(import.meta.dirname, 'output'); mkdirSync(shots, { recursive: true });
+const site = await serve(), browser = await launch(), url = `${site.url}?debug`;
+/** Runs in the page; `g` is the debug hook, `w` the live match. */
+const js = (page, fn, arg) => page.evaluate(`(${fn})(window.afterhours, window.afterhours.world, ${JSON.stringify(arg)})`);
+/** Polls through the debugger: the page's security policy rightly blocks in-page string evaluation. */
+async function until(page, fn, timeout = 8000) { for (const end = Date.now() + timeout; !(await js(page, fn));) { if (Date.now() > end) throw new Error(`timed out waiting for ${fn}`); await page.waitForTimeout(25); } }
+const begin = async page => { await page.click('#start'); await until(page, g => g.screen === 'playing' && !!document.pointerLockElement); };
+/** Stops waves so a scenario controls exactly which bots exist. */
+const calm = page => js(page, (g, w) => { w.phaseT = 1e9; });
+
+const scenarios = {
+  async 'movement, weapons, reload, frag and pause by real input'(page) {
+    await begin(page); await calm(page);
+    const x = await js(page, (g, w) => { w.player.x = 5; w.player.z = 5; w.player.yaw = 0; return w.player.x; });
+    await page.keyboard.down('w'); await page.waitForTimeout(500); await page.keyboard.up('w'); assert(await js(page, (g, w) => w.player.x) > x + 1.2, 'W moves forward');
+    await page.keyboard.press('Space'); await until(page, (g, w) => w.player.y > 0.4); await until(page, (g, w) => w.player.grounded);
+    await page.keyboard.press('c'); await until(page, (g, w) => w.player.crouch === 1); await page.keyboard.press('c'); await until(page, (g, w) => w.player.crouch === 0);
+    for (const [k, id, name] of [['1', 'pistol', 'AH/09'], ['3', 'shotgun', 'BREAKER'], ['4', 'marksman', 'LONGSHOT'], ['2', 'carbine', 'VK-4']]) { await page.keyboard.press(k); await until(page, `(g, w) => w.player.weapon === '${id}'`); assert.equal(await page.textContent('#weapon-name'), name); }
+    await page.mouse.wheel(0, 100); await until(page, (g, w) => w.player.weapon === 'shotgun'); await page.keyboard.press('q'); await until(page, (g, w) => w.player.weapon === 'carbine' && w.player.equipT === 0);
+    await page.mouse.down(); await page.waitForTimeout(400); await page.mouse.up(); const mag = await js(page, (g, w) => w.player.ammo.carbine.mag); assert(mag < 28, `holding fire is automatic (${mag})`);
+    await page.keyboard.press('r'); await until(page, (g, w) => w.player.reloadT > 0); await until(page, (g, w) => w.player.ammo.carbine.mag === 30); assert.equal(await page.textContent('#mag'), '30');
+    await page.keyboard.press('g'); await until(page, (g, w) => w.grenades.length === 1); await until(page, (g, w) => w.grenades.length === 0); assert.equal(await page.textContent('#frags'), '1');
+    const yaw = await js(page, (g, w) => w.player.yaw); await page.mouse.move(700, 360); await page.mouse.move(860, 360, { steps: 4 }); await page.waitForTimeout(80); assert(await js(page, (g, w) => w.player.yaw) !== yaw, 'mouse turns the view');
+    await page.keyboard.press('p'); await page.waitForSelector('#pause', { state: 'visible' }); const t = await js(page, (g, w) => w.time); await page.waitForTimeout(300); assert.equal(await js(page, (g, w) => w.time), t, 'paused world is frozen');
+    await page.screenshot({ path: join(shots, 'pause.png') }); await page.click('#resume'); await until(page, g => g.screen === 'playing');
+    await page.evaluate(() => window.dispatchEvent(new Event('blur'))); await page.waitForSelector('#pause', { state: 'visible' });
+    await page.click('#restart'); await until(page, (g, w) => g.screen === 'playing' && w.time < 1); await page.keyboard.press('p'); await page.click('#quit'); await page.waitForSelector('#menu', { state: 'visible' });
+  },
+  async 'aiming and killing a bot with the mouse'(page) {
+    await begin(page); await calm(page);
+    await js(page, (g, w) => { w.player.x = 5; w.player.z = 5; w.player.yaw = -0.25; w.spawn('rook', { x: 15, z: 5 }); setInterval(() => { w.player.hp = 100; }, 20); });
+    let mx = 640, my = 360; await page.mouse.move(mx, my); await page.mouse.down({ button: 'right' });
+    let peakAds = 0;
+    for (let i = 0; i < 150; i++) {
+      const s = await js(page, (g, w) => { const b = w.bots.find(b => !b.dead), p = w.player; if (!b) return null; const a = Math.atan2(b.z - p.z, b.x - p.x) - p.yaw - p.recoilY, e = Math.atan2(1.15 - w.eye.y, Math.hypot(b.x - p.x, b.z - p.z)) - p.pitch - p.recoilP; return { a: Math.atan2(Math.sin(a), Math.cos(a)), e, ads: p.ads }; });
+      if (!s) break;
+      peakAds = Math.max(peakAds, s.ads);
+      const k = 0.0022 * (1 - 0.28 * s.ads), dx = Math.max(-90, Math.min(90, s.a / k * 0.8)), dy = Math.max(-90, Math.min(90, -s.e / k * 0.8));
+      if (mx + dx < 5 || mx + dx > 1275 || my + dy < 5 || my + dy > 715) { mx = 640; my = 360; await page.mouse.move(mx, my); continue; }
+      mx += dx; my += dy; await page.mouse.move(mx, my); await page.mouse.down(); await page.waitForTimeout(40); await page.mouse.up();
+    }
+    const s = await js(page, (g, w) => ({ ...w.stats })); assert.equal(s.kills, 1, `one kill, got ${JSON.stringify(s)}`); assert(s.hits > 1); assert(peakAds > 0.9, 'right mouse aims');
+    assert.match(await page.textContent('#feed'), /ROOK/); assert(Number(await page.textContent('#score')) >= 100); await page.mouse.up({ button: 'right' });
+  },
+  async 'full operation to victory, best score saved, replay'(page) {
+    await begin(page);
+    await js(page, (g, w) => { window.k = setInterval(() => { w.player.hp = 100; if (w.phase === 'intermission') w.phaseT = Math.min(w.phaseT, 0.2); w.spawnT = 0; for (const b of w.bots) if (!b.dead) w.hurtBot(b, 1e4, false, 'carbine'); }, 50); });
+    await page.waitForSelector('#results', { state: 'visible', timeout: 45_000 }); await page.evaluate(() => clearInterval(window.k));
+    assert.equal(await page.textContent('#result-title'), 'SECTOR SECURED'); assert.equal(await page.textContent('#result-best'), 'NEW BEST SCORE'); assert.match(await page.textContent('#result-stats'), /WAVE5KILLS35/); await page.screenshot({ path: join(shots, 'victory.png') });
+    await page.click('#to-menu'); assert.match(await page.textContent('#best'), /BEST SCORE [\d,]+/); await page.reload(); await page.waitForSelector('#start'); assert.match(await page.textContent('#best'), /BEST SCORE [\d,]+/, 'best score survives a reload');
+    await begin(page); assert.equal(await js(page, (g, w) => w.stats.score), 0);
+  },
+  async 'bots find and defeat a player who hides'(page) {
+    await page.click('[data-value=hard]'); await begin(page); await page.waitForTimeout(4500);
+    assert(await js(page, (g, w) => w.wave === 1 && w.bots.length >= 3), 'a squad has spawned');
+    await page.waitForSelector('#results', { state: 'visible', timeout: 45_000 }); assert.equal(await page.textContent('#result-title'), 'ELIMINATED'); assert.match(await page.textContent('#result-tag'), /HARD/); await page.screenshot({ path: join(shots, 'defeat.png') });
+    await page.click('#again'); await until(page, (g, w) => g.screen === 'playing' && w.player.hp === 100);
+  },
+  async 'settings apply, persist, and survive corrupt saves'(page) {
+    await page.click('#open-settings'); for (const [n, v] of [['fov', '105'], ['sensitivity', '2'], ['volume', '0']]) await page.locator(`[name=${n}]`).fill(v);
+    for (const q of ['low', 'medium', 'high', 'low']) { await page.selectOption('[name=quality]', q); await page.waitForTimeout(150); } await page.check('[name=invertY]'); await page.click('#settings-form .primary');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'open-settings', 'focus returns'); await page.click('[data-value=terminal]'); await page.click('[data-value=survival]'); await page.reload(); await page.waitForSelector('#start');
+    assert.equal(await page.getAttribute('[data-value=terminal]', 'aria-pressed'), 'true'); assert.equal(await page.getAttribute('[data-value=survival]', 'aria-pressed'), 'true'); await page.click('#open-settings'); assert.equal(await page.inputValue('[name=fov]'), '105'); assert(await page.isChecked('[name=invertY]')); await page.keyboard.press('Escape');
+    await begin(page); assert.equal(await page.textContent('#hud-map'), 'TERMINAL'); await page.waitForTimeout(300);
+    for (const bad of ['{oops', '[]', '{"settings":{"fov":"x","sensitivity":9999,"quality":"ultra"},"map":"nope","mode":"__proto__","best":{"pit/operation/medium":"a"}}']) { await page.evaluate(v => localStorage.setItem('afterhours.profile.v1', v), bad); await page.reload(); await page.waitForSelector('#start'); assert.equal(await page.textContent('#best'), 'NO SCORE YET'); }
+  },
+  async 'Google sign-in shows the avatar, persists, and signs out'(page, problems) {
+    let claims, photo = true; const note = text => page.locator('#account-note', { hasText: text }).waitFor({ timeout: 8000 });
+    // Redirect targets cannot be intercepted, so Google is replaced at our own redirect to it.
+    await page.route('**/api/auth/google', async r => { const res = await r.fetch({ maxRedirects: 0 }), to = new URL(res.headers().location); assert.equal(to.host, 'accounts.google.com'); const q = to.searchParams, back = new URL(q.get('redirect_uri')); back.search = new URLSearchParams({ state: q.get('state'), ...(claims ? { code: JSON.stringify({ nonce: q.get('nonce'), ...claims }) } : { error: 'access_denied' }) }); return r.fulfill({ headers: { 'content-type': 'text/html', 'set-cookie': res.headers()['set-cookie'] }, body: `<script>location.replace(${JSON.stringify(back.href)})</script>` }); });
+    await page.route('https://*.googleusercontent.com/**', r => photo ? r.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96"><rect width="96" height="96" fill="#7b4dff"/><circle cx="48" cy="38" r="17" fill="#fff"/><circle cx="48" cy="92" r="32" fill="#fff"/></svg>' }) : r.fulfill({ status: 404 }));
+    await note('Sign in to play'); assert(await page.isHidden('#start')); assert.equal(await page.evaluate(() => document.activeElement.id), 'sign-in');
+    for (const id of ['start', 'again', 'restart']) await page.evaluate(i => document.getElementById(i).click(), id); assert.equal(await js(page, g => g.screen), 'menu', 'no match starts while signed out'); await page.screenshot({ path: join(shots, 'signed-out.png') });
+    await page.click('#sign-in'); await note('cancelled'); assert(!page.url().includes('auth='), 'the result is removed from the address');
+    claims = { email: 'stranger@example.com', name: 'Stranger' }; await page.click('#sign-in'); await note('allowed list'); await page.waitForSelector('#sign-in', { state: 'visible' });
+    claims = { email: 'Player@example.com', name: 'Test <b>Player</b>', picture: 'https://lh3.googleusercontent.com/a/test=s96-c' }; await page.click('#sign-in'); await page.waitForSelector('#avatar', { state: 'visible' });
+    assert(await page.evaluate(() => document.getElementById('avatar').naturalWidth) > 0); assert.equal(await page.textContent('#user-name'), 'Test <b>Player</b>', 'names are shown as text'); assert(await page.isHidden('#sign-in')); assert.equal(await page.evaluate(() => document.cookie), '', 'the page cannot read the session');
+    await page.screenshot({ path: join(shots, 'signed-in.png') });
+    photo = false; await page.reload(); await page.waitForSelector('#avatar-initial', { state: 'visible' }); assert.equal(await page.textContent('#avatar-initial'), 'T');
+    await page.click('#start'); await page.waitForSelector('#hud', { state: 'visible' }); await page.keyboard.press('p'); await page.click('#quit');
+    await page.click('#sign-out'); await page.waitForSelector('#sign-in', { state: 'visible' }); await page.reload(); await page.waitForSelector('#sign-in', { state: 'visible' }); assert(await page.isHidden('#profile')); assert(await page.isHidden('#start'), 'signing out locks the game again');
+    // The photo host and the deliberately missing photo are expected here; anything else still fails the test.
+    problems.splice(0, problems.length, ...problems.filter(p => !/^outside request: https:\/\/lh3\.googleusercontent\.com\/|status of 404/.test(p)));
+  },
+  async 'keyboard-only play'(page) {
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'start'); await page.keyboard.press('Enter'); await until(page, g => g.screen === 'playing'); await calm(page);
+    const y = await js(page, (g, w) => { w.player.x = 9; w.player.z = 5; return w.player.yaw; }); await page.keyboard.down('ArrowRight'); await page.waitForTimeout(250); await page.keyboard.up('ArrowRight'); assert(await js(page, (g, w) => w.player.yaw) > y + 0.2);
+    await page.keyboard.press('f'); await until(page, (g, w) => w.stats.shots === 1); await page.keyboard.down('v'); await until(page, (g, w) => w.player.ads === 1); await page.keyboard.up('v');
+  },
+  async 'every map renders'(page) {
+    await page.click('#open-settings'); await page.selectOption('[name=quality]', 'medium'); await page.click('#settings-form .primary');
+    for (const m of ['pit', 'foundry', 'terminal']) {
+      await page.click(`[data-value=${m}]`); await page.waitForTimeout(150); await begin(page); await page.waitForTimeout(500); await page.screenshot({ path: join(shots, `${m}.png`) });
+      const lit = await js(page, g => { const c = document.createElement('canvas'); c.width = 64; c.height = 36; const x = c.getContext('2d'); return new Promise(r => requestAnimationFrame(() => { x.drawImage(document.getElementById('game'), 0, 0, 64, 36); const d = x.getImageData(0, 0, 64, 36).data, s = new Set(); for (let i = 0; i < d.length; i += 4) s.add(`${d[i] >> 4},${d[i + 1] >> 4},${d[i + 2] >> 4}`); r(s.size); })); });
+      assert(lit > 12, `${m} shows a varied picture (${lit} colours)`); await page.keyboard.press('p'); await page.click('#quit');
+    }
+  },
+  async 'restarting does not leak GPU memory'(page) {
+    const sizes = []; for (let i = 0; i < 6; i++) { await begin(page); await js(page, (g, w) => { for (const k of ['rook', 'jackal', 'kestrel', 'bastion']) w.spawn(k); w.stats.score = 0; }); await page.waitForTimeout(150);
+      // Shared bot models upload when first seen. Draw everything, seen or not, so that never looks like growth.
+      await js(page, g => g.renderer.scene.traverse(o => { o.frustumCulled = false; })); await page.waitForTimeout(150); await page.keyboard.press('p'); await page.click('#quit'); await page.waitForTimeout(60); sizes.push(await js(page, g => ({ ...g.renderer.gl.info.memory }))); }
+    assert(sizes[5].geometries <= sizes[1].geometries + 2 && sizes[5].textures <= sizes[1].textures + 2, JSON.stringify(sizes));
+  },
+};
+const fromDisk = { async 'opened from disk, explains that sign-in needs the server'(page) { assert.match(await page.textContent('#account-note'), /npm run dev/); assert(await page.isHidden('#start') && await page.isHidden('#sign-in')); assert(await page.evaluate(() => document.fonts.check('800 20px "Barlow Condensed"')), 'fonts are bundled'); } };
+
+let failed = 0; const only = process.argv[2];
+async function run(name, body, address, quality = 'low', ready = name.startsWith('Google') ? '#sign-in' : address.startsWith('file:') ? '#account-note' : '#start') {
+  const t = Date.now(); let page, problems = [], context;
+  try {
+    ({ page, context, problems } = await open(browser, address, quality, ready)); await body(page, problems); assert.deepEqual(problems, [], 'no console errors or outside requests'); console.log(`ok    ${name} (${((Date.now() - t) / 1000).toFixed(1)}s)`); }
+  catch (e) { failed++; console.log(`FAIL  ${name}\n      ${String(e.message).split('\n').slice(0, 6).join('\n      ')}${problems.length ? `\n      ${problems.slice(0, 3).join('\n      ')}` : ''}`); await page?.screenshot({ path: join(shots, 'failure.png') }).catch(() => {}); }
+  finally { await context?.close(); }
+}
+const jobs = [...Object.entries(scenarios).map(([n, f]) => [n, f, url]), ...Object.entries(fromDisk).map(([n, f]) => [n, f, `${pathToFileURL(join(dist, 'index.html'))}?debug`])].filter(j => !only || j[0].includes(only));
+// Scenarios are independent. A few at once keeps the GPU responsive enough for timing-based input.
+await Promise.all(Array.from({ length: Math.min(3, Math.max(1, cpus().length >> 1)) }, async () => { for (let j; (j = jobs.shift());) await run(...j); }));
+
+// Frame time is measured alone, in the worst case: ten bots fighting on the largest map.
+if (!only || 'performance'.includes(only)) await run('performance at default quality', async page => {
+  await page.click('[data-value=terminal]'); await begin(page); await calm(page);
+  const r = await js(page, (g, w) => { w.player.x = 33; w.player.z = 23; g.renderer.resolution = 1; for (let i = 0; i < 10; i++) w.spawn(['rook', 'jackal', 'kestrel', 'bastion'][i % 4]); const k = setInterval(() => { w.player.hp = 100; }, 16); return new Promise(done => { const d = [], sim = []; let last = performance.now(); const step = w.step.bind(w); w.step = (i, dt) => { const a = performance.now(); step(i, dt); sim.push(performance.now() - a); }; const f = n => { d.push(n - last); last = n; if (d.length < 600) requestAnimationFrame(f); else { clearInterval(k); const q = (l, p) => +[...l].sort((a, b) => a - b)[Math.floor(l.length * p)].toFixed(2); const t = d.slice(240); done({ medianFrameMs: q(t, 0.5), p95FrameMs: q(t, 0.95), simMedianMs: q(sim, 0.5), simP99Ms: q(sim, 0.99), resolution: +g.renderer.resolution.toFixed(1) }); } }; requestAnimationFrame(f); }); });
+  console.log(`      ${JSON.stringify(r)}`); assert(r.simP99Ms < 6, 'simulation fits in a frame'); assert(r.medianFrameMs < 21, 'settles near 60 fps');
+}, url, 'medium');
+await browser.close(); site.close(); console.log(failed ? `${failed} failed` : 'all browser checks passed'); process.exit(failed ? 1 : 0);
